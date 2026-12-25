@@ -1,1 +1,1 @@
-"""Interactive travel map service module (planned)."""
+"""Interactive Travel Map service package."""

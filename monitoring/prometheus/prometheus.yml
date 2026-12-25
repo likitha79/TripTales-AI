@@ -1,0 +1,18 @@
+# Prometheus configuration for scraping the TripTales AI FastAPI backend.
+# Local default targets host.docker.internal:8000 over HTTP.
+# For Render or another remote host, override TRIPTALES_BACKEND_TARGET and
+# TRIPTALES_BACKEND_SCHEME in docker-compose.monitoring.yml (e.g. my-api.onrender.com, https).
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "triptales-backend"
+    metrics_path: "/metrics"
+    scheme: http
+    static_configs:
+      - targets:
+          - "host.docker.internal:8000"
+        labels:
+          service: "triptales-ai-backend"

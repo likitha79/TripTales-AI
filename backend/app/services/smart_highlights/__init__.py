@@ -1,1 +1,1 @@
-"""Smart memory highlights service module (planned)."""
+"""Smart Memory Highlights service package."""

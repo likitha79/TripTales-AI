@@ -3,6 +3,7 @@
 import logging
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -23,17 +24,23 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "detail": exc.detail,
                 "status_code": exc.status_code,
             },
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        sanitized_errors = jsonable_encoder(exc.errors())
+        for error in sanitized_errors:
+            loc = error.get("loc", ())
+            if any("password" in str(part).lower() for part in loc):
+                error.pop("input", None)
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
                 "detail": "Validation error",
-                "errors": exc.errors(),
+                "errors": sanitized_errors,
                 "status_code": status.HTTP_422_UNPROCESSABLE_CONTENT,
             },
         )

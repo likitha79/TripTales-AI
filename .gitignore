@@ -54,10 +54,11 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Generated Media, Uploads & Vector Indexes
-uploads/
-media/
-generated_media/
-storage/
+/uploads/
+/backend/uploads/
+/media/
+/generated_media/
+/storage/
 faiss_index/
 *.faiss
 *.pkl

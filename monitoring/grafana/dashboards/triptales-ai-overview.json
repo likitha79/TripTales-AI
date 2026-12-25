@@ -1,0 +1,238 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_http_requests_total[5m])) by (method, endpoint)",
+          "legendFormat": "{{method}} {{endpoint}}",
+          "refId": "A"
+        }
+      ],
+      "title": "HTTP Request Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "id": 2,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_http_requests_total{status_code=~\"4..|5..\"}[5m])) by (status_code, endpoint)",
+          "legendFormat": "{{status_code}} {{endpoint}}",
+          "refId": "A"
+        }
+      ],
+      "title": "HTTP Error Rate (4xx / 5xx)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "id": 3,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(triptales_http_active_requests) by (method)",
+          "legendFormat": "{{method}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Active HTTP Requests",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "id": 4,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(triptales_http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(triptales_http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(triptales_http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "title": "HTTP Request Duration (p50 / p95 / p99)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "id": 5,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(triptales_groq_api_request_duration_seconds_bucket[5m])) by (le, operation, model))",
+          "legendFormat": "p50 {{operation}} ({{model}})",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(triptales_groq_api_request_duration_seconds_bucket[5m])) by (le, operation, model))",
+          "legendFormat": "p95 {{operation}} ({{model}})",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(triptales_groq_api_errors_total[5m])) by (operation, error_type)",
+          "legendFormat": "error {{operation}} ({{error_type}})",
+          "refId": "C"
+        }
+      ],
+      "title": "Groq API Latency (p50 / p95) & Errors",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "id": 6,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_image_analysis_requests_total[5m])) by (status)",
+          "legendFormat": "requests ({{status}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(triptales_image_analysis_failures_total[5m])) by (error_type)",
+          "legendFormat": "failure ({{error_type}})",
+          "refId": "B"
+        }
+      ],
+      "title": "Image Analysis Requests & Failures",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "id": 7,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_story_generation_requests_total[5m])) by (operation, status)",
+          "legendFormat": "{{operation}} ({{status}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(triptales_story_generation_failures_total[5m])) by (operation, error_type)",
+          "legendFormat": "failure {{operation}} ({{error_type}})",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(triptales_story_regeneration_requests_total[5m])) by (status)",
+          "legendFormat": "regenerate ({{status}})",
+          "refId": "C"
+        }
+      ],
+      "title": "Story Generation & Regeneration Requests / Failures",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 24 },
+      "id": 8,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(triptales_embedding_generations_total) by (status)",
+          "legendFormat": "total ({{status}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(triptales_embedding_generations_total[5m])) by (status)",
+          "legendFormat": "rate ({{status}})",
+          "refId": "B"
+        }
+      ],
+      "title": "Embedding Generations",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 24 },
+      "id": 9,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_faiss_indexing_operations_total[5m])) by (operation, status)",
+          "legendFormat": "{{operation}} ({{status}})",
+          "refId": "A"
+        }
+      ],
+      "title": "FAISS Indexing Operations",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 24 },
+      "id": 10,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_semantic_search_requests_total[5m])) by (status)",
+          "legendFormat": "rate ({{status}})",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(triptales_semantic_search_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "duration p50 (s)",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(triptales_semantic_search_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "duration p95 (s)",
+          "refId": "C"
+        },
+        {
+          "expr": "rate(triptales_semantic_search_results_count_sum[5m]) / clamp_min(rate(triptales_semantic_search_results_count_count[5m]), 1e-9)",
+          "legendFormat": "avg results",
+          "refId": "D"
+        }
+      ],
+      "title": "Semantic Search Rate, Duration & Avg Results",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["triptales-ai", "prometheus", "fastapi"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "TripTales AI — Backend & AI Observability",
+  "uid": "triptales-ai-overview",
+  "version": 1
+}

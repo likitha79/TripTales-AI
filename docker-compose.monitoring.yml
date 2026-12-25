@@ -1,0 +1,54 @@
+# Optional local monitoring stack (Prometheus + Grafana) for TripTales AI.
+# Docker is NOT required to run the TripTales AI backend or frontend.
+# Usage:
+#   docker compose -f docker-compose.monitoring.yml up -d
+# Optional environment overrides for Render or custom backend targets:
+#   TRIPTALES_BACKEND_TARGET=your-app.onrender.com TRIPTALES_BACKEND_SCHEME=https docker compose -f docker-compose.monitoring.yml up -d
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: triptales-prometheus
+    restart: unless-stopped
+    environment:
+      TRIPTALES_BACKEND_TARGET: ${TRIPTALES_BACKEND_TARGET:-host.docker.internal:8000}
+      TRIPTALES_BACKEND_SCHEME: ${TRIPTALES_BACKEND_SCHEME:-http}
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed -e "s|host.docker.internal:8000|$${TRIPTALES_BACKEND_TARGET}|g" \
+            -e "s|scheme: http|scheme: $${TRIPTALES_BACKEND_SCHEME}|g" \
+            /etc/prometheus/prometheus.yml > /tmp/prometheus.yml && \
+        exec /bin/prometheus \
+          --config.file=/tmp/prometheus.yml \
+          --storage.tsdb.path=/prometheus \
+          --web.enable-lifecycle
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: triptales-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+
+volumes:
+  prometheus_data:
+  grafana_data:

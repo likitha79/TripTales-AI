@@ -16,11 +16,13 @@ def get_root_info(settings: Settings) -> RootResponse:
 
 
 def get_health_status(settings: Settings, db_manager: MongoDBManager) -> HealthResponse:
-    """Build the service health payload without requiring an active database."""
+    """Build the service health payload with the live MongoDB status."""
+    db_status = db_manager.get_status()
+    service_status = "degraded" if db_status == "disconnected" else "ok"
     return HealthResponse(
-        status="ok",
+        status=service_status,
         service=settings.app_name,
         version=settings.app_version,
         environment=settings.app_env,
-        database=db_manager.get_status(),
+        database=db_status,
     )
