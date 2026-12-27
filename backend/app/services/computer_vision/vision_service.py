@@ -107,20 +107,24 @@ class ComputerVisionService:
             )
         return memory
 
-    def _resolve_photo_path(self, memory: MemoryDocument) -> Path:
-        """Locate and verify the uploaded photo file on disk without exposing host paths."""
-        if not memory.storage_path:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Uploaded image file is missing.",
-            )
-        photo_path = resolve_safe_path(self.settings.upload_root_path, memory.storage_path)
-        if not photo_path.exists() or not photo_path.is_file():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Uploaded image file is missing or unreadable.",
-            )
-        return photo_path
+    def _resolve_photo_source(self, memory: MemoryDocument) -> tuple[Path | None, str | None]:
+        """Locate the uploaded photo on disk or via Cloudinary URL."""
+        if memory.storage_path:
+            photo_path = resolve_safe_path(self.settings.upload_root_path, memory.storage_path)
+            if not photo_path.exists() or not photo_path.is_file():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Uploaded image file is missing or unreadable.",
+                )
+            return photo_path, None
+
+        if memory.cloudinary_url:
+            return None, memory.cloudinary_url
+
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Uploaded image file is missing.",
+        )
 
     async def analyze_photo_memory(
         self,
@@ -130,7 +134,7 @@ class ComputerVisionService:
         """Run Groq Vision analysis on an uploaded photo memory and persist the result."""
         memory_repo, analysis_repo = self._get_repositories()
         memory = self._get_owned_photo_memory(memory_repo, memory_id, user_id)
-        photo_path = self._resolve_photo_path(memory)
+        photo_path, image_url = self._resolve_photo_source(memory)
 
         try:
             _, model = validate_vision_configuration(self.settings)
@@ -202,11 +206,14 @@ class ComputerVisionService:
             metadata={"model": model, "memory_id": memory_id, "trip_id": memory.trip_id},
         ) as obs:
             try:
-                result = await self.vision_client.analyze_image(
-                    image_path=photo_path,
-                    content_type=content_type,
-                    settings=self.settings,
-                )
+                analyze_kwargs: dict[str, Any] = {
+                    "image_path": photo_path,
+                    "content_type": content_type,
+                    "settings": self.settings,
+                }
+                if image_url is not None:
+                    analyze_kwargs["image_url"] = image_url
+                result = await self.vision_client.analyze_image(**analyze_kwargs)
             except VisionTimeoutError as exc:
                 record_image_analysis("error", error_type="timeout")
                 obs.record_error(exc)

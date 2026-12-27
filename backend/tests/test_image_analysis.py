@@ -572,3 +572,87 @@ def test_default_groq_vision_model_is_qwen38_and_supported() -> None:
     default_settings = Settings(_env_file=None)
     assert default_settings.groq_vision_model == "qwen/qwen3.8-27b"
     assert "qwen/qwen3.8-27b" in SUPPORTED_GROQ_VISION_MODELS
+
+
+def test_analyze_cloudinary_photo_downloads_and_persists_analysis(
+    vision_client: TestClient,
+    fake_db: FakeDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Photos stored on Cloudinary (storage_path=None, cloudinary_url set) should analyze cleanly."""
+    headers, _, photo = _create_user_trip_and_photo(vision_client)
+    cloud_url = "https://res.cloudinary.com/demo/image/upload/v1/triptales/sample.jpg"
+    fake_db[MEMORIES_COLLECTION].docs[ObjectId(photo["id"])].update(
+        {
+            "storage_path": None,
+            "storage_provider": "cloudinary",
+            "cloudinary_url": cloud_url,
+            "cloudinary_public_id": "triptales/sample",
+        }
+    )
+
+    buf = BytesIO()
+    Image.new("RGB", (32, 32), color=(100, 150, 200)).save(buf, format="JPEG")
+    jpeg_bytes = buf.getvalue()
+    mock_http_response = MagicMock()
+    mock_http_response.content = jpeg_bytes
+    mock_http_response.headers = {"content-type": "image/jpeg"}
+    mock_http_response.raise_for_status = MagicMock()
+
+    mock_http_client = MagicMock()
+    mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
+    mock_http_client.__aexit__ = AsyncMock(return_value=False)
+    mock_http_client.get = AsyncMock(return_value=mock_http_response)
+
+    monkeypatch.setattr(
+        "app.services.computer_vision.groq_vision_client.httpx.AsyncClient",
+        MagicMock(return_value=mock_http_client),
+    )
+    mock_create = _patch_async_groq(
+        monkeypatch,
+        return_value=_mock_groq_completion(_valid_vision_json()),
+    )
+
+    resp = vision_client.post(f"/api/memories/{photo['id']}/analyze", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "completed"
+    assert body["result"]["caption"]
+    assert body["result"]["scene_description"]
+    mock_http_client.get.assert_awaited_once_with(cloud_url)
+    mock_create.chat.completions.create.assert_awaited_once()
+
+
+def test_analyze_cloudinary_photo_fetch_error_returns_502(
+    vision_client: TestClient,
+    fake_db: FakeDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If downloading a Cloudinary photo fails, return 502 and mark analysis failed."""
+    headers, _, photo = _create_user_trip_and_photo(vision_client)
+    fake_db[MEMORIES_COLLECTION].docs[ObjectId(photo["id"])].update(
+        {
+            "storage_path": None,
+            "storage_provider": "cloudinary",
+            "cloudinary_url": "https://res.cloudinary.com/demo/image/upload/v1/triptales/missing.jpg",
+        }
+    )
+
+    mock_http_client = MagicMock()
+    mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
+    mock_http_client.__aexit__ = AsyncMock(return_value=False)
+    mock_http_client.get = AsyncMock(
+        side_effect=httpx.ConnectError("network error")
+    )
+
+    monkeypatch.setattr(
+        "app.services.computer_vision.groq_vision_client.httpx.AsyncClient",
+        MagicMock(return_value=mock_http_client),
+    )
+
+    resp = vision_client.post(f"/api/memories/{photo['id']}/analyze", headers=headers)
+    assert resp.status_code == 502
+    assert "cloud storage" in resp.json()["detail"].lower()
+    persisted_resp = vision_client.get(f"/api/memories/{photo['id']}/analysis", headers=headers)
+    assert persisted_resp.status_code == 200
+    assert persisted_resp.json()["status"] == AnalysisStatus.FAILED.value

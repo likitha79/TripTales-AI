@@ -5,6 +5,7 @@ import json
 import time
 from pathlib import Path
 
+import httpx
 from groq import APIConnectionError, APIError, APITimeoutError, AsyncGroq
 from pydantic import ValidationError
 
@@ -75,13 +76,42 @@ def validate_vision_configuration(settings: Settings) -> tuple[str, str]:
     return api_key, model
 
 
+def _encode_image_bytes_data_url(raw_bytes: bytes, content_type: str) -> str:
+    """Encode raw image bytes as a base64 data URL."""
+    if not raw_bytes:
+        raise ValueError("Image data is empty.")
+    encoded = base64.b64encode(raw_bytes).decode("ascii")
+    return f"data:{content_type};base64,{encoded}"
+
+
 def _encode_image_data_url(image_path: Path, content_type: str) -> str:
     """Read an image from disk and encode it as a base64 data URL."""
     raw_bytes = image_path.read_bytes()
     if not raw_bytes:
         raise ValueError("Image file on disk is empty.")
-    encoded = base64.b64encode(raw_bytes).decode("ascii")
-    return f"data:{content_type};base64,{encoded}"
+    return _encode_image_bytes_data_url(raw_bytes, content_type)
+
+
+async def _fetch_remote_image_data_url(
+    image_url: str,
+    content_type: str,
+    timeout_seconds: float,
+) -> str:
+    """Download an image from a remote URL (e.g. Cloudinary) and encode as a data URL."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True) as http_client:
+            resp = await http_client.get(image_url)
+            resp.raise_for_status()
+            raw_bytes = resp.content
+    except httpx.TimeoutException as exc:
+        raise VisionTimeoutError("Timed out downloading image for analysis.") from exc
+    except httpx.HTTPError as exc:
+        raise VisionProviderError("Failed to retrieve uploaded image from cloud storage.") from exc
+
+    resolved_type = (resp.headers.get("content-type") or content_type).split(";")[0].strip()
+    if not resolved_type.startswith("image/"):
+        resolved_type = content_type
+    return _encode_image_bytes_data_url(raw_bytes, resolved_type)
 
 
 def _extract_json_content(raw_content: str) -> dict[str, object]:
@@ -102,13 +132,23 @@ class GroqVisionClient:
 
     async def analyze_image(
         self,
-        image_path: Path,
+        image_path: Path | None,
         content_type: str,
         settings: Settings,
+        image_url: str | None = None,
     ) -> ImageAnalysisResult:
         """Send an image to Groq Vision API and return validated structured analysis."""
         api_key, model = validate_vision_configuration(settings)
-        data_url = _encode_image_data_url(image_path, content_type)
+        if image_path is not None:
+            data_url = _encode_image_data_url(image_path, content_type)
+        elif image_url:
+            data_url = await _fetch_remote_image_data_url(
+                image_url=image_url,
+                content_type=content_type,
+                timeout_seconds=settings.groq_timeout_seconds,
+            )
+        else:
+            raise ValueError("Either image_path or image_url must be provided.")
 
         client = AsyncGroq(
             api_key=api_key,
