@@ -2,13 +2,13 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse, Response
 
 from app.controllers.memory_controller import (
     create_note,
     delete_memory,
-    get_memory_media,
+    get_memory_media_target,
     list_memories,
     upload_photos,
     upload_video,
@@ -122,12 +122,26 @@ def read_trip_memory_media(
     memory_id: str,
     current_user: UserResponse = Depends(get_current_user),
     media_service: MediaService = Depends(get_media_service),
-) -> FileResponse:
-    """Serve an owned photo or video thumbnail without exposing local filesystem paths."""
-    file_path, media_type = get_memory_media(
+) -> Response:
+    """Serve an owned photo or video thumbnail from Cloudinary or legacy local storage."""
+    provider, target, media_type = get_memory_media_target(
         trip_id, memory_id, current_user.id, media_service
     )
-    return FileResponse(path=file_path, media_type=media_type)
+    if provider == "cloudinary":
+        import httpx
+
+        try:
+            upstream = httpx.get(str(target), timeout=20.0, follow_redirects=True)
+            upstream.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to retrieve media from cloud storage.",
+            ) from exc
+        resolved_type = upstream.headers.get("content-type", media_type).split(";")[0].strip()
+        return Response(content=upstream.content, media_type=resolved_type or media_type)
+
+    return FileResponse(path=target, media_type=media_type)
 
 
 @router.put(

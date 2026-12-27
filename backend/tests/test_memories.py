@@ -1262,6 +1262,116 @@ print('OK: no heavy ML modules loaded')
     assert "OK: no heavy ML modules loaded" in proc.stdout
 
 
+def test_cloudinary_photo_upload_retrieve_failure_and_delete(
+    memory_client: TestClient,
+    fake_db: FakeDatabase,
+    upload_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cloudinary uploads store secure URL/public_id, retrieve safely, handle errors, and delete cleanly."""
+    from unittest.mock import MagicMock
+
+    from app.services.media.cloudinary_storage import (
+        CloudinaryStorageError,
+        CloudinaryUploadResult,
+    )
+    from app.services.media.dependencies import get_media_service
+    from app.services.media.media_service import MediaService
+    from app.services.trips.trip_service import TripService
+
+    _, alice_headers, trip = _setup_user_and_trip(memory_client, "Alice", "cloud@example.com")
+    trip_id = trip["id"]
+
+    cloud_settings = _make_settings(
+        upload_root,
+        auto_index_on_upload=False,
+        cloudinary_cloud_name="demo-cloud",
+        cloudinary_api_key="123456",
+        cloudinary_api_secret="super-secret-value",
+        cloudinary_folder="triptales",
+    )
+    trip_svc = TripService(database=fake_db, settings=cloud_settings)  # type: ignore[arg-type]
+    cloud_media_svc = MediaService(
+        database=fake_db,  # type: ignore[arg-type]
+        trip_service=trip_svc,
+        settings=cloud_settings,
+    )
+    memory_client.app.dependency_overrides[get_media_service] = lambda: cloud_media_svc  # type: ignore[attr-defined]
+
+    # 1. Successful Cloudinary upload
+    upload_mock = MagicMock(
+        return_value=CloudinaryUploadResult(
+            secure_url="https://res.cloudinary.com/demo-cloud/image/upload/v1/triptales/sample.jpg",
+            public_id="triptales/users/u1/trips/t1/photos/sample",
+            resource_type="image",
+        )
+    )
+    delete_mock = MagicMock(return_value=True)
+    monkeypatch.setattr("app.services.media.media_service.upload_to_cloudinary", upload_mock)
+    monkeypatch.setattr("app.services.media.media_service.delete_from_cloudinary", delete_mock)
+
+    img_bytes = _create_image_bytes("JPEG")
+    resp = memory_client.post(
+        f"/api/trips/{trip_id}/memories/photos",
+        files=[("files", ("sunset.jpg", img_bytes, "image/jpeg"))],
+        data={"trip_day_number": "1", "trip_day_date": trip["start_date"], "captions": "Cloud sunset"},
+        headers=alice_headers,
+    )
+    assert resp.status_code == 201
+    created = resp.json()[0]
+    assert created["storage_provider"] == "cloudinary"
+    assert created["cloudinary_url"] == "https://res.cloudinary.com/demo-cloud/image/upload/v1/triptales/sample.jpg"
+    assert created["cloudinary_public_id"] == "triptales/users/u1/trips/t1/photos/sample"
+    assert created["storage_path"] is None
+    assert "super-secret-value" not in str(created)
+    assert "123456" not in str(created)
+    upload_mock.assert_called_once()
+
+    stored = fake_db["memories"].find_one({"_id": ObjectId(created["id"])})
+    assert stored is not None
+    assert stored["cloudinary_public_id"] == "triptales/users/u1/trips/t1/photos/sample"
+
+    # 2. Retrieval endpoint serves Cloudinary bytes through backend proxy
+    fake_upstream = MagicMock()
+    fake_upstream.content = img_bytes
+    fake_upstream.headers = {"content-type": "image/jpeg"}
+    fake_upstream.raise_for_status = MagicMock()
+    monkeypatch.setattr("httpx.get", MagicMock(return_value=fake_upstream))
+
+    get_resp = memory_client.get(
+        f"/api/trips/{trip_id}/memories/{created['id']}/media",
+        headers=alice_headers,
+    )
+    assert get_resp.status_code == 200
+    assert get_resp.headers["content-type"] == "image/jpeg"
+    assert get_resp.content == img_bytes
+
+    # 3. Cloudinary error returns 502 and leaves no incomplete MongoDB record
+    before_count = len(fake_db["memories"].docs)
+    upload_mock.side_effect = CloudinaryStorageError("Cloud media upload failed (RuntimeError).")
+    fail_resp = memory_client.post(
+        f"/api/trips/{trip_id}/memories/photos",
+        files=[("files", ("fail.jpg", _create_image_bytes("JPEG"), "image/jpeg"))],
+        data={"trip_day_number": "1", "trip_day_date": trip["start_date"], "captions": "Should fail"},
+        headers=alice_headers,
+    )
+    assert fail_resp.status_code == 502
+    assert len(fake_db["memories"].docs) == before_count
+
+    # 4. Delete photo calls delete_from_cloudinary with stored public_id
+    del_resp = memory_client.delete(
+        f"/api/trips/{trip_id}/memories/{created['id']}",
+        headers=alice_headers,
+    )
+    assert del_resp.status_code == 204
+    delete_mock.assert_called_once_with(
+        "triptales/users/u1/trips/t1/photos/sample",
+        cloud_settings,
+        resource_type="image",
+    )
+
+
+
 
 
 

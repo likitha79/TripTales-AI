@@ -80,6 +80,16 @@ def get_memory_media(
     return media_service.get_memory_media_path(trip_id, memory_id, user_id)
 
 
+def get_memory_media_target(
+    trip_id: str,
+    memory_id: str,
+    user_id: str,
+    media_service: MediaService,
+) -> tuple[str, Path | str, str]:
+    """Coordinate resolving either Cloudinary URL or local file path for an owned memory."""
+    return media_service.get_memory_media_target(trip_id, memory_id, user_id)
+
+
 def delete_memory(
     trip_id: str,
     memory_id: str,

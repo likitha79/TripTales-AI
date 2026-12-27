@@ -15,6 +15,11 @@ from app.models.memory import MemoryDocument, MemoryType
 from app.schemas.memory import MemoryNoteUpdateRequest, MemoryResponse, NoteCreateRequest
 from app.schemas.trip import TripResponse
 from app.services.embeddings.faiss_store import FaissVectorStore
+from app.services.media.cloudinary_storage import (
+    CloudinaryStorageError,
+    delete_from_cloudinary,
+    upload_to_cloudinary,
+)
 from app.services.media.memory_repository import MemoryRepository
 from app.services.media.storage import (
     generate_safe_filename,
@@ -56,6 +61,9 @@ def _to_memory_response(memory: MemoryDocument) -> MemoryResponse:
         content_type=memory.content_type,
         file_size_bytes=memory.file_size_bytes,
         storage_path=memory.storage_path,
+        cloudinary_url=memory.cloudinary_url,
+        cloudinary_public_id=memory.cloudinary_public_id,
+        storage_provider=memory.storage_provider,
         title=memory.title,
         note_text=memory.note_text,
         caption=memory.caption,
@@ -200,9 +208,11 @@ class MediaService:
             validated_files.append((upload, ext, mime))
 
         saved_paths: list[Path] = []
+        uploaded_cloudinary_ids: list[str] = []
         prepared_docs: list[MemoryDocument] = []
         inserted_ids: list[str] = []
         upload_root = self.settings.upload_root_path
+        use_cloudinary = self.settings.cloudinary_enabled
 
         try:
             # Phase 1: store, verify image content, and extract metadata for all files.
@@ -233,6 +243,31 @@ class MediaService:
                         detail="Uploaded image content does not match its file extension.",
                     )
 
+                storage_path: str | None = self._relative_storage_path(dest_path)
+                cloudinary_url: str | None = None
+                cloudinary_public_id: str | None = None
+                storage_provider = "local"
+
+                if use_cloudinary:
+                    try:
+                        cloud_res = upload_to_cloudinary(
+                            dest_path,
+                            self.settings,
+                            subfolder=f"users/{user_id}/trips/{trip_id}/photos",
+                            resource_type="image",
+                        )
+                    except CloudinaryStorageError as exc:
+                        raise HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=str(exc),
+                        ) from exc
+                    uploaded_cloudinary_ids.append(cloud_res.public_id)
+                    cloudinary_url = cloud_res.secure_url
+                    cloudinary_public_id = cloud_res.public_id
+                    storage_provider = "cloudinary"
+                    storage_path = None
+                    remove_file_quietly(dest_path)
+
                 now = datetime.now(timezone.utc)
                 prepared_docs.append(
                     MemoryDocument(
@@ -242,7 +277,10 @@ class MediaService:
                         original_filename=sanitize_original_filename(upload.filename),
                         content_type=mime,
                         file_size_bytes=file_size,
-                        storage_path=self._relative_storage_path(dest_path),
+                        storage_path=storage_path,
+                        cloudinary_url=cloudinary_url,
+                        cloudinary_public_id=cloudinary_public_id,
+                        storage_provider=storage_provider,
                         caption=cleaned_captions[idx],
                         trip_day_number=resolved_day,
                         trip_day_date=resolved_date,
@@ -275,6 +313,8 @@ class MediaService:
                     repo.delete_by_id(memory_id)
                 except Exception:
                     pass
+            for public_id in uploaded_cloudinary_ids:
+                delete_from_cloudinary(public_id, self.settings, resource_type="image")
             for path in saved_paths:
                 remove_file_quietly(path)
             raise
@@ -561,6 +601,14 @@ class MediaService:
                 detail="Memory not found for this trip.",
             )
 
+        if memory.cloudinary_public_id:
+            res_type = "video" if memory.memory_type == MemoryType.VIDEO else "image"
+            delete_from_cloudinary(
+                memory.cloudinary_public_id,
+                self.settings,
+                resource_type=res_type,
+            )
+
         upload_root = self.settings.upload_root_path
         if memory.storage_path:
             parts = [part for part in Path(memory.storage_path).parts if part not in ("", ".")]
@@ -688,6 +736,59 @@ class MediaService:
         repo = self._get_repository()
         memories = repo.list_by_trip(trip_id=trip_id, user_id=user_id, memory_type=memory_type)
         return [_to_memory_response(memory) for memory in memories]
+
+    def get_memory_media_target(
+        self,
+        trip_id: str,
+        memory_id: str,
+        user_id: str,
+    ) -> tuple[str, Path | str, str]:
+        """Resolve media delivery target: `("cloudinary", url, mime)` or `("local", path, mime)`."""
+        from bson import ObjectId
+
+        self._verify_trip_ownership(trip_id, user_id)
+        if not ObjectId.is_valid(memory_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid memory ID format.",
+            )
+        repo = self._get_repository()
+        memory = repo.find_by_id(memory_id)
+        if memory is None or memory.trip_id != trip_id or memory.user_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Memory not found for this trip.",
+            )
+
+        media_type = memory.content_type or "application/octet-stream"
+        if memory.memory_type == MemoryType.PHOTO and memory.cloudinary_url:
+            return "cloudinary", memory.cloudinary_url, media_type
+
+        rel_path: str | None = None
+        if memory.memory_type == MemoryType.PHOTO:
+            rel_path = memory.storage_path
+        elif memory.memory_type == MemoryType.VIDEO:
+            frames = memory.metadata.get("frames")
+            if isinstance(frames, list) and frames:
+                first_frame = frames[0]
+                if isinstance(first_frame, dict):
+                    rel_path = first_frame.get("storage_path")
+                    media_type = "image/jpeg"
+
+        if not rel_path:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No deliverable media or thumbnail available for this memory.",
+            )
+
+        parts = [part for part in Path(rel_path).parts if part not in ("", ".")]
+        safe_path = resolve_safe_path(self.settings.upload_root_path, *parts)
+        if not safe_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Media file could not be found.",
+            )
+        return "local", safe_path, media_type
 
     def get_memory_media_path(
         self,

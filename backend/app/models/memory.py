@@ -52,6 +52,9 @@ class MemoryDocument:
     content_type: str | None = None
     file_size_bytes: int | None = None
     storage_path: str | None = None
+    cloudinary_url: str | None = None
+    cloudinary_public_id: str | None = None
+    storage_provider: str = "local"
     title: str | None = None
     note_text: str | None = None
     caption: str | None = None
@@ -70,6 +73,9 @@ class MemoryDocument:
             "content_type": self.content_type,
             "file_size_bytes": self.file_size_bytes,
             "storage_path": self.storage_path,
+            "cloudinary_url": self.cloudinary_url,
+            "cloudinary_public_id": self.cloudinary_public_id,
+            "storage_provider": self.storage_provider,
             "title": self.title,
             "note_text": self.note_text,
             "caption": self.caption,
@@ -94,6 +100,9 @@ class MemoryDocument:
             content_type=doc.get("content_type"),
             file_size_bytes=doc.get("file_size_bytes"),
             storage_path=doc.get("storage_path"),
+            cloudinary_url=doc.get("cloudinary_url"),
+            cloudinary_public_id=doc.get("cloudinary_public_id"),
+            storage_provider=doc.get("storage_provider") or ("cloudinary" if doc.get("cloudinary_url") else "local"),
             title=doc.get("title"),
             note_text=doc.get("note_text"),
             caption=doc.get("caption"),

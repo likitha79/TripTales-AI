@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     max_photos_per_upload: int = Field(default=10, ge=1, le=50)
     video_max_frames: int = Field(default=5, ge=1, le=20)
 
+    # Cloudinary cloud media storage (configured via environment variables)
+    cloudinary_cloud_name: str | None = None
+    cloudinary_api_key: str | None = None
+    cloudinary_api_secret: str | None = None
+    cloudinary_folder: str = "triptales"
+
     # Groq Cloud API (Vision & Storytelling)
     groq_api_key: str | None = None
     groq_vision_model: str = "qwen/qwen3.8-27b"
@@ -106,6 +112,15 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         """Return True when running in production environment."""
         return self.app_env.strip().lower() == "production"
+
+    @property
+    def cloudinary_enabled(self) -> bool:
+        """Return True when all required Cloudinary credentials are configured."""
+        return bool(
+            (self.cloudinary_cloud_name or "").strip()
+            and (self.cloudinary_api_key or "").strip()
+            and (self.cloudinary_api_secret or "").strip()
+        )
 
     @property
     def effective_refresh_cookie_secure(self) -> bool:

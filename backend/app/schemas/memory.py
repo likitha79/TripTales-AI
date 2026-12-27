@@ -60,6 +60,9 @@ class MemoryResponse(BaseModel):
     content_type: str | None = None
     file_size_bytes: int | None = None
     storage_path: str | None = None
+    cloudinary_url: str | None = None
+    cloudinary_public_id: str | None = None
+    storage_provider: str = "local"
     title: str | None = None
     note_text: str | None = None
     caption: str | None = None
