@@ -223,6 +223,59 @@
       ],
       "title": "Semantic Search Rate, Duration & Avg Results",
       "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percent" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "id": 11,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "rate(process_cpu_seconds_total[5m]) * 100",
+          "legendFormat": "CPU %",
+          "refId": "A"
+        }
+      ],
+      "title": "Backend CPU Usage (%)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "mbytes" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "id": 12,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "process_resident_memory_bytes / 1024 / 1024",
+          "legendFormat": "Resident Memory (MB)",
+          "refId": "A"
+        }
+      ],
+      "title": "Backend Memory Usage (MB)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
+      "id": 13,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(triptales_groq_api_request_duration_seconds_count) by (operation, model)",
+          "legendFormat": "total {{operation}} ({{model}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(triptales_groq_api_request_duration_seconds_count[5m])) by (operation, model)",
+          "legendFormat": "rate {{operation}} ({{model}})",
+          "refId": "B"
+        }
+      ],
+      "title": "Groq API Request Count & Rate by Model & Operation",
+      "type": "timeseries"
     }
   ],
   "refresh": "15s",
