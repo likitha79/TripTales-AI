@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     # Groq Cloud API (Vision & Storytelling)
     groq_api_key: str | None = None
     groq_vision_model: str = "qwen/qwen3.8-27b"
-    groq_story_model: str = "llama-3.3-70b-versatile"
+    groq_story_model: str = "openai/gpt-oss-120b"
     groq_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
 
     # Intelligent Memory Organization settings

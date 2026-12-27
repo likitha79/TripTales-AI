@@ -370,6 +370,7 @@ class MediaService:
             self.settings.max_video_size_bytes,
         )
 
+        uploaded_cloudinary_id: str | None = None
         try:
             try:
                 video_metadata = extract_video_metadata_and_frames(
@@ -384,6 +385,31 @@ class MediaService:
                     detail=str(exc),
                 ) from exc
 
+            storage_path: str | None = self._relative_storage_path(dest_path)
+            cloudinary_url: str | None = None
+            cloudinary_public_id: str | None = None
+            storage_provider = "local"
+
+            if self.settings.cloudinary_enabled:
+                try:
+                    cloud_res = upload_to_cloudinary(
+                        dest_path,
+                        self.settings,
+                        subfolder=f"users/{user_id}/trips/{trip_id}/videos",
+                        resource_type="video",
+                    )
+                except CloudinaryStorageError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=str(exc),
+                    ) from exc
+                uploaded_cloudinary_id = cloud_res.public_id
+                cloudinary_url = cloud_res.secure_url
+                cloudinary_public_id = cloud_res.public_id
+                storage_provider = "cloudinary"
+                storage_path = None
+                remove_file_quietly(dest_path)
+
             now = datetime.now(timezone.utc)
             memory_doc = MemoryDocument(
                 trip_id=trip_id,
@@ -392,7 +418,10 @@ class MediaService:
                 original_filename=sanitize_original_filename(file.filename),
                 content_type=mime,
                 file_size_bytes=file_size,
-                storage_path=self._relative_storage_path(dest_path),
+                storage_path=storage_path,
+                cloudinary_url=cloudinary_url,
+                cloudinary_public_id=cloudinary_public_id,
+                storage_provider=storage_provider,
                 caption=cleaned_caption,
                 trip_day_number=resolved_day,
                 trip_day_date=resolved_date,
@@ -411,6 +440,10 @@ class MediaService:
                 self.embedding_service.sync_single_memory_safely(trip_id, created.id, user_id)
             return _to_memory_response(created)
         except Exception:
+            if uploaded_cloudinary_id:
+                delete_from_cloudinary(
+                    uploaded_cloudinary_id, self.settings, resource_type="video"
+                )
             remove_file_quietly(dest_path)
             remove_dir_quietly(frames_dir)
             raise
@@ -761,7 +794,7 @@ class MediaService:
             )
 
         media_type = memory.content_type or "application/octet-stream"
-        if memory.memory_type == MemoryType.PHOTO and memory.cloudinary_url:
+        if memory.memory_type in (MemoryType.PHOTO, MemoryType.VIDEO) and memory.cloudinary_url:
             return "cloudinary", memory.cloudinary_url, media_type
 
         rel_path: str | None = None

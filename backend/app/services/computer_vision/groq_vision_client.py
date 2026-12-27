@@ -13,12 +13,10 @@ from app.schemas.image_analysis import ImageAnalysisResult
 from app.utils.metrics import record_groq_call
 from app.utils.observability import extract_groq_usage, trace_operation
 
-# Groq Cloud multimodal models that natively support image inputs.
+# Groq Cloud multimodal models currently available and supporting image inputs.
 SUPPORTED_GROQ_VISION_MODELS = frozenset(
     {
         "qwen/qwen3.8-27b",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
-        "meta-llama/llama-4-maverick-17b-128e-instruct",
     }
 )
 

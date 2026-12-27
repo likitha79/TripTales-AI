@@ -285,7 +285,7 @@ def _make_settings(upload_dir: Path, **overrides: object) -> Settings:
         "jwt_access_token_expire_minutes": 60,
         "upload_dir": str(upload_dir),
         "groq_api_key": TEST_GROQ_KEY,
-        "groq_story_model": "llama-3.3-70b-versatile",
+        "groq_story_model": "openai/gpt-oss-120b",
         "groq_timeout_seconds": 15.0,
     }
     defaults.update(overrides)
@@ -1327,6 +1327,21 @@ def test_photo_social_studio_generate_save_update_and_delete(
         f"/api/trips/{trip['id']}/stories/social-posts/{post_id}", headers=headers
     )
     assert deleted.status_code == 204
+
+
+def test_default_groq_models_use_currently_supported_production_models() -> None:
+    """Default Groq story and vision models must not fall back to retired models."""
+    from app.services.storytelling.groq_story_client import validate_story_configuration
+
+    defaults = Settings(_env_file=None, groq_api_key=TEST_GROQ_KEY)
+    assert defaults.groq_story_model == "openai/gpt-oss-120b"
+    assert defaults.groq_vision_model == "qwen/qwen3.8-27b"
+    assert "llama-3.3-70b-versatile" not in defaults.groq_story_model
+
+    api_key, model = validate_story_configuration(defaults)
+    assert api_key == TEST_GROQ_KEY
+    assert model == "openai/gpt-oss-120b"
+
 
 
 

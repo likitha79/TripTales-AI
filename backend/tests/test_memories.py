@@ -1371,6 +1371,114 @@ def test_cloudinary_photo_upload_retrieve_failure_and_delete(
     )
 
 
+def test_cloudinary_video_upload_retrieve_failure_and_delete(
+    memory_client: TestClient,
+    fake_db: FakeDatabase,
+    upload_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cloudinary video uploads use resource_type='video', preserve metadata/frames, retrieve safely, handle errors, and delete cleanly."""
+    from unittest.mock import MagicMock
+
+    from app.services.media.cloudinary_storage import (
+        CloudinaryStorageError,
+        CloudinaryUploadResult,
+    )
+    from app.services.media.dependencies import get_media_service
+    from app.services.media.media_service import MediaService
+    from app.services.trips.trip_service import TripService
+
+    _, alice_headers, trip = _setup_user_and_trip(memory_client, "Alice", "cloudvid@example.com")
+    trip_id = trip["id"]
+
+    cloud_settings = _make_settings(
+        upload_root,
+        auto_index_on_upload=False,
+        cloudinary_cloud_name="demo-cloud",
+        cloudinary_api_key="123456",
+        cloudinary_api_secret="super-secret-video",
+        cloudinary_folder="triptales",
+    )
+    trip_svc = TripService(database=fake_db, settings=cloud_settings)  # type: ignore[arg-type]
+    cloud_media_svc = MediaService(
+        database=fake_db,  # type: ignore[arg-type]
+        trip_service=trip_svc,
+        settings=cloud_settings,
+    )
+    memory_client.app.dependency_overrides[get_media_service] = lambda: cloud_media_svc  # type: ignore[attr-defined]
+
+    upload_mock = MagicMock(
+        return_value=CloudinaryUploadResult(
+            secure_url="https://res.cloudinary.com/demo-cloud/video/upload/v1/triptales/clip.mp4",
+            public_id="triptales/users/u1/trips/t1/videos/clip",
+            resource_type="video",
+        )
+    )
+    delete_mock = MagicMock(return_value=True)
+    monkeypatch.setattr("app.services.media.media_service.upload_to_cloudinary", upload_mock)
+    monkeypatch.setattr("app.services.media.media_service.delete_from_cloudinary", delete_mock)
+
+    video_bytes = _create_mp4_bytes(tmp_path)
+    resp = memory_client.post(
+        f"/api/trips/{trip_id}/memories/videos",
+        files={"file": ("beach_waves.mp4", video_bytes, "video/mp4")},
+        data={"trip_day_number": "1", "trip_day_date": trip["start_date"], "caption": "Waves clip"},
+        headers=alice_headers,
+    )
+    assert resp.status_code == 201
+    created = resp.json()
+    assert created["storage_provider"] == "cloudinary"
+    assert created["cloudinary_url"] == "https://res.cloudinary.com/demo-cloud/video/upload/v1/triptales/clip.mp4"
+    assert created["cloudinary_public_id"] == "triptales/users/u1/trips/t1/videos/clip"
+    assert created["storage_path"] is None
+    assert created["metadata"]["width"] > 0
+    assert len(created["metadata"]["frames"]) > 0
+    assert "super-secret-video" not in str(created)
+    assert "123456" not in str(created)
+    assert upload_mock.call_args.kwargs["resource_type"] == "video"
+
+    # Retrieval serves Cloudinary video bytes through authenticated backend proxy
+    fake_upstream = MagicMock()
+    fake_upstream.content = video_bytes
+    fake_upstream.headers = {"content-type": "video/mp4"}
+    fake_upstream.raise_for_status = MagicMock()
+    monkeypatch.setattr("httpx.get", MagicMock(return_value=fake_upstream))
+
+    get_resp = memory_client.get(
+        f"/api/trips/{trip_id}/memories/{created['id']}/media",
+        headers=alice_headers,
+    )
+    assert get_resp.status_code == 200
+    assert get_resp.headers["content-type"] == "video/mp4"
+    assert get_resp.content == video_bytes
+
+    # Cloudinary error returns 502 and leaves no incomplete MongoDB record
+    before_count = len(fake_db["memories"].docs)
+    upload_mock.side_effect = CloudinaryStorageError("Cloud media upload failed (RuntimeError).")
+    fail_resp = memory_client.post(
+        f"/api/trips/{trip_id}/memories/videos",
+        files={"file": ("fail.mp4", video_bytes, "video/mp4")},
+        data={"trip_day_number": "1", "trip_day_date": trip["start_date"], "caption": "Should fail"},
+        headers=alice_headers,
+    )
+    assert fail_resp.status_code == 502
+    assert len(fake_db["memories"].docs) == before_count
+
+    # Delete calls delete_from_cloudinary with resource_type='video'
+    del_resp = memory_client.delete(
+        f"/api/trips/{trip_id}/memories/{created['id']}",
+        headers=alice_headers,
+    )
+    assert del_resp.status_code == 204
+    delete_mock.assert_called_once_with(
+        "triptales/users/u1/trips/t1/videos/clip",
+        cloud_settings,
+        resource_type="video",
+    )
+
+
+
 
 
 
