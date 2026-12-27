@@ -169,14 +169,25 @@ class GroqStoryClient:
             try:
                 parsed = _extract_json_content(raw_content)
             except (json.JSONDecodeError, ValueError) as exc:
-                record_groq_call(operation_name, model, groq_duration, error_type="invalid_json")
+                record_groq_call(
+                    operation_name,
+                    model,
+                    groq_duration,
+                    error_type="invalid_json",
+                    usage_details=usage_details,
+                )
                 err = StoryProviderError(
                     "Groq storytelling API returned an invalid JSON response."
                 )
                 obs.record_error(err)
                 raise err from exc
 
-            record_groq_call(operation_name, model, groq_duration)
+            record_groq_call(
+                operation_name,
+                model,
+                groq_duration,
+                usage_details=usage_details,
+            )
             obs.update(
                 output=parsed,
                 usage_details=usage_details,

@@ -219,14 +219,25 @@ class GroqVisionClient:
                 parsed_json = _extract_json_content(raw_content)
                 validated = ImageAnalysisResult.model_validate(parsed_json)
             except (json.JSONDecodeError, ValueError, ValidationError) as exc:
-                record_groq_call("vision_analyze", model, groq_duration, error_type="invalid_json")
+                record_groq_call(
+                    "vision_analyze",
+                    model,
+                    groq_duration,
+                    error_type="invalid_json",
+                    usage_details=usage_details,
+                )
                 err = VisionProviderError(
                     "Groq Vision API returned an invalid structured response."
                 )
                 obs.record_error(err)
                 raise err from exc
 
-            record_groq_call("vision_analyze", model, groq_duration)
+            record_groq_call(
+                "vision_analyze",
+                model,
+                groq_duration,
+                usage_details=usage_details,
+            )
             obs.update(
                 output=validated.model_dump(),
                 usage_details=usage_details,

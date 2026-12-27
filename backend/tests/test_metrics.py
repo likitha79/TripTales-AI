@@ -282,3 +282,76 @@ def test_service_counters_and_embedding_search_metrics(
         == before_search + 1.0
     )
     assert _metric_sample_value("triptales_embedding_generations_total", {"status": "success"}) >= before_emb + 2.0
+
+
+def test_groq_token_usage_metrics_record_and_handle_missing_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Groq token counters increment for input/output/total and ignore missing or failing usage."""
+    from app.utils.metrics import GROQ_TOKENS_TOTAL, record_groq_call
+
+    op = "groq.story.generate"
+    model = "openai/gpt-oss-120b"
+    before_in = _metric_sample_value(
+        "triptales_groq_tokens_total",
+        {"operation": op, "model": model, "token_type": "input"},
+    )
+    before_out = _metric_sample_value(
+        "triptales_groq_tokens_total",
+        {"operation": op, "model": model, "token_type": "output"},
+    )
+    before_tot = _metric_sample_value(
+        "triptales_groq_tokens_total",
+        {"operation": op, "model": model, "token_type": "total"},
+    )
+
+    record_groq_call(
+        op,
+        model,
+        0.42,
+        usage_details={"input": 120, "output": 45, "total": 165},
+    )
+
+    assert (
+        _metric_sample_value(
+            "triptales_groq_tokens_total",
+            {"operation": op, "model": model, "token_type": "input"},
+        )
+        == before_in + 120.0
+    )
+    assert (
+        _metric_sample_value(
+            "triptales_groq_tokens_total",
+            {"operation": op, "model": model, "token_type": "output"},
+        )
+        == before_out + 45.0
+    )
+    assert (
+        _metric_sample_value(
+            "triptales_groq_tokens_total",
+            {"operation": op, "model": model, "token_type": "total"},
+        )
+        == before_tot + 165.0
+    )
+
+    # Missing usage_details should not error or alter token counters
+    record_groq_call(op, model, 0.15, usage_details=None)
+    assert (
+        _metric_sample_value(
+            "triptales_groq_tokens_total",
+            {"operation": op, "model": model, "token_type": "total"},
+        )
+        == before_tot + 165.0
+    )
+
+    # Metric recording failure must never propagate exceptions
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("prometheus failure")
+
+    monkeypatch.setattr(GROQ_TOKENS_TOTAL, "labels", _boom)
+    record_groq_call(
+        op,
+        model,
+        0.1,
+        usage_details={"input": 10, "output": 5, "total": 15},
+    )

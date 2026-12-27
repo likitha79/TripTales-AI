@@ -276,6 +276,27 @@
       ],
       "title": "Groq API Request Count & Rate by Model & Operation",
       "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 48 },
+      "id": 14,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(triptales_groq_tokens_total) by (operation, model, token_type)",
+          "legendFormat": "total {{token_type}} — {{operation}} ({{model}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(triptales_groq_tokens_total[5m])) by (operation, model, token_type)",
+          "legendFormat": "rate/s {{token_type}} — {{operation}} ({{model}})",
+          "refId": "B"
+        }
+      ],
+      "title": "Groq API Token Consumption (Input / Output / Total)",
+      "type": "timeseries"
     }
   ],
   "refresh": "15s",

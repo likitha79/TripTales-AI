@@ -111,6 +111,12 @@ GROQ_API_ERRORS_TOTAL = Counter(
     labelnames=("operation", "error_type"),
 )
 
+GROQ_TOKENS_TOTAL = Counter(
+    "triptales_groq_tokens_total",
+    "Total Groq API tokens consumed.",
+    labelnames=("operation", "model", "token_type"),
+)
+
 
 def _resolve_endpoint_label(request: Request) -> str:
     """Return the matched FastAPI route template to keep label cardinality bounded."""
@@ -236,8 +242,9 @@ def record_groq_call(
     model: str,
     duration_seconds: float,
     error_type: str | None = None,
+    usage_details: dict[str, int] | None = None,
 ) -> None:
-    """Safely record Groq API call duration and optional error."""
+    """Safely record Groq API call duration, optional error, and token usage."""
     try:
         GROQ_API_REQUEST_DURATION_SECONDS.labels(
             operation=operation,
@@ -248,5 +255,14 @@ def record_groq_call(
                 operation=operation,
                 error_type=error_type,
             ).inc()
+        if usage_details:
+            for token_type in ("input", "output", "total"):
+                count = usage_details.get(token_type)
+                if isinstance(count, int) and count > 0:
+                    GROQ_TOKENS_TOTAL.labels(
+                        operation=operation,
+                        model=model,
+                        token_type=token_type,
+                    ).inc(count)
     except Exception:
         logger.debug("Failed to record Groq API metrics.")
