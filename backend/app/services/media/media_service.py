@@ -260,7 +260,13 @@ class MediaService:
                     inserted_ids.append(created.id)
                 created_memories.append(_to_memory_response(created))
             self._mark_trip_summaries_stale(trip_id, user_id, target_date=resolved_date)
-            if self.embedding_service is not None:
+            if not self.settings.auto_index_on_upload:
+                logger.info(
+                    "Skipping automatic embedding indexing for %d uploaded photo(s) in trip %s (AUTO_INDEX_ON_UPLOAD=false).",
+                    len(inserted_ids),
+                    trip_id,
+                )
+            elif self.embedding_service is not None:
                 for mid in inserted_ids:
                     self.embedding_service.sync_single_memory_safely(trip_id, mid, user_id)
         except Exception:
@@ -356,7 +362,12 @@ class MediaService:
             )
             created = repo.create(memory_doc)
             self._mark_trip_summaries_stale(trip_id, user_id, target_date=resolved_date)
-            if self.embedding_service is not None and created.id is not None:
+            if not self.settings.auto_index_on_upload:
+                logger.info(
+                    "Skipping automatic embedding indexing for uploaded video in trip %s (AUTO_INDEX_ON_UPLOAD=false).",
+                    trip_id,
+                )
+            elif self.embedding_service is not None and created.id is not None:
                 self.embedding_service.sync_single_memory_safely(trip_id, created.id, user_id)
             return _to_memory_response(created)
         except Exception:
@@ -427,7 +438,12 @@ class MediaService:
             updated_at=now,
         )
         created = repo.create(memory_doc)
-        if self.embedding_service is not None and created.id is not None:
+        if not self.settings.auto_index_on_upload:
+            logger.info(
+                "Skipping automatic embedding indexing for created note in trip %s (AUTO_INDEX_ON_UPLOAD=false).",
+                trip_id,
+            )
+        elif self.embedding_service is not None and created.id is not None:
             self.embedding_service.sync_single_memory_safely(trip_id, created.id, user_id)
         return _to_memory_response(created)
 
@@ -472,7 +488,12 @@ class MediaService:
             user_id,
             target_date=updated.trip_day_date,
         )
-        if self.embedding_service is not None:
+        if not self.settings.auto_index_on_upload:
+            logger.info(
+                "Skipping automatic embedding indexing for updated note on memory %s (AUTO_INDEX_ON_UPLOAD=false).",
+                memory_id,
+            )
+        elif self.embedding_service is not None:
             self.embedding_service.sync_single_memory_safely(trip_id, memory_id, user_id)
         return _to_memory_response(updated)
 

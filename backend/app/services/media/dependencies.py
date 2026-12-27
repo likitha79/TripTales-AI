@@ -1,5 +1,6 @@
 """Reusable FastAPI dependencies for multimodal media and memory handling."""
 
+import logging
 import os
 from typing import Any
 
@@ -13,6 +14,8 @@ from app.services.media.media_service import MediaService
 from app.services.trips.dependencies import get_trip_service
 from app.services.trips.trip_service import TripService
 
+logger = logging.getLogger(__name__)
+
 
 def _get_optional_embedding_service(
     database: Database[dict[str, Any]] | None,
@@ -20,6 +23,9 @@ def _get_optional_embedding_service(
     settings: Settings,
     vector_store: FaissVectorStore,
 ) -> Any | None:
+    if not settings.auto_index_on_upload:
+        logger.info("Skipping automatic embedding service initialization (AUTO_INDEX_ON_UPLOAD=false).")
+        return None
     if settings.app_env.strip().lower() == "test" or os.environ.get("PYTEST_CURRENT_TEST"):
         return None
     from app.services.embeddings.dependencies import get_text_embedder

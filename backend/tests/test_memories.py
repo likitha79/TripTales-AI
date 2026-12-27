@@ -1158,5 +1158,111 @@ def test_delete_individual_memory_cleans_files_child_records_and_faiss(
         assert not (upload_root / frame["storage_path"]).exists()
 
 
+def test_photo_upload_auto_index_on_upload_flag(
+    memory_client: TestClient,
+    fake_db: FakeDatabase,
+    upload_root: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AUTO_INDEX_ON_UPLOAD controls whether photo uploads call sync_single_memory_safely."""
+    from unittest.mock import MagicMock
+
+    from app.services.media.dependencies import get_media_service
+    from app.services.media.media_service import MediaService
+    from app.services.trips.trip_service import TripService
+
+    _, alice_headers, trip = _setup_user_and_trip(memory_client, "Alice", "alice@example.com")
+    trip_id = trip["id"]
+
+    # 1. AUTO_INDEX_ON_UPLOAD=false -> skips auto-indexing, logs message, still saves photo & record
+    mock_emb_disabled = MagicMock()
+    settings_disabled = _make_settings(upload_root, auto_index_on_upload=False)
+    trip_svc_disabled = TripService(database=fake_db, settings=settings_disabled)  # type: ignore[arg-type]
+    svc_disabled = MediaService(
+        database=fake_db,  # type: ignore[arg-type]
+        trip_service=trip_svc_disabled,
+        settings=settings_disabled,
+        embedding_service=mock_emb_disabled,
+    )
+    memory_client.app.dependency_overrides[get_media_service] = lambda: svc_disabled  # type: ignore[attr-defined]
+
+    with caplog.at_level("INFO"):
+        resp_disabled = memory_client.post(
+            f"/api/trips/{trip_id}/memories/photos",
+            files=[("files", ("no_index.jpg", _create_image_bytes("JPEG"), "image/jpeg"))],
+            data={"trip_day_number": "1", "trip_day_date": trip["start_date"], "captions": "Beach morning"},
+            headers=alice_headers,
+        )
+
+    assert resp_disabled.status_code == 201
+    p_disabled = resp_disabled.json()[0]
+    assert (upload_root / fake_db["memories"].find_one({"_id": ObjectId(p_disabled["id"])})["storage_path"]).is_file()
+    mock_emb_disabled.sync_single_memory_safely.assert_not_called()
+    assert "AUTO_INDEX_ON_UPLOAD=false" in caplog.text
+
+    # 2. AUTO_INDEX_ON_UPLOAD=true (default) -> calls sync_single_memory_safely for uploaded photo
+    mock_emb_enabled = MagicMock()
+    settings_enabled = _make_settings(upload_root, auto_index_on_upload=True)
+    trip_svc_enabled = TripService(database=fake_db, settings=settings_enabled)  # type: ignore[arg-type]
+    svc_enabled = MediaService(
+        database=fake_db,  # type: ignore[arg-type]
+        trip_service=trip_svc_enabled,
+        settings=settings_enabled,
+        embedding_service=mock_emb_enabled,
+    )
+    memory_client.app.dependency_overrides[get_media_service] = lambda: svc_enabled  # type: ignore[attr-defined]
+
+    resp_enabled = memory_client.post(
+        f"/api/trips/{trip_id}/memories/photos",
+        files=[("files", ("with_index.jpg", _create_image_bytes("JPEG"), "image/jpeg"))],
+        data={"trip_day_number": "1", "trip_day_date": trip["start_date"], "captions": "Beach sunset"},
+        headers=alice_headers,
+    )
+
+    assert resp_enabled.status_code == 201
+    p_enabled = resp_enabled.json()[0]
+    mock_emb_enabled.sync_single_memory_safely.assert_called_once_with(
+        trip_id, p_enabled["id"], p_enabled["user_id"]
+    )
+
+
+def test_photo_upload_disabled_auto_index_does_not_import_heavy_ml_models(
+    upload_root: Path,
+) -> None:
+    """In a fresh interpreter, importing main and getting MediaService with AUTO_INDEX_ON_UPLOAD=false loads zero heavy ML models."""
+    import subprocess
+    import sys
+
+    script = f"""
+import sys
+from pathlib import Path
+from app.core.config import Settings
+from app.services.media.dependencies import _get_optional_embedding_service
+from app.services.embeddings.faiss_store import FaissVectorStore
+import main
+
+settings = Settings(_env_file=None, app_env='production', auto_index_on_upload=False, upload_dir=r'{upload_root}', faiss_index_dir=r'{upload_root / "faiss"}')
+store = FaissVectorStore(Path(settings.faiss_index_dir))
+emb = _get_optional_embedding_service(None, None, settings, store)
+assert emb is None, 'Expected embedding service to be None when AUTO_INDEX_ON_UPLOAD=false'
+
+forbidden = ['torch', 'sentence_transformers', 'transformers', 'insightface', 'onnx', 'onnxruntime', 'faiss', 'sklearn', 'scipy', 'cv2']
+loaded = [m for m in forbidden if m in sys.modules]
+assert not loaded, f'Heavy ML modules imported unexpectedly: {{loaded}}'
+print('OK: no heavy ML modules loaded')
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"Subprocess failed: stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "OK: no heavy ML modules loaded" in proc.stdout
+
+
+
+
 
 

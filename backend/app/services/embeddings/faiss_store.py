@@ -7,13 +7,19 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import faiss
 import numpy as np
 from fastapi import Depends
 
 from app.core.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
+
+
+def _load_faiss():
+    """Import FAISS lazily so startup and non-search routes stay lightweight."""
+    import faiss
+
+    return faiss
 
 
 class FaissVectorStore:
@@ -24,14 +30,15 @@ class FaissVectorStore:
         self.index_path = self.index_dir / "memories.faiss"
         self.meta_path = self.index_dir / "metadata.json"
         self._lock = threading.RLock()
-        self._index: faiss.IndexIDMap2 | None = None
+        self._index: Any | None = None
         self._dimension: int | None = None
         self._next_vector_id: int = 1
         self._records: dict[int, dict[str, Any]] = {}
         self.load_error: str | None = None
-        self._load()
+        self._index_loaded: bool = False
+        self._load_metadata()
 
-    def _load(self) -> None:
+    def _load_metadata(self) -> None:
         with self._lock:
             self.load_error = None
             if self.meta_path.exists():
@@ -49,8 +56,14 @@ class FaissVectorStore:
                     self._next_vector_id = 1
                     self._records = {}
 
-            if self.index_path.exists():
+    def _ensure_loaded(self) -> None:
+        with self._lock:
+            if self._index_loaded:
+                return
+            self._index_loaded = True
+            if self.index_path.exists() and self._records:
                 try:
+                    faiss = _load_faiss()
                     loaded = faiss.read_index(str(self.index_path))
                     if isinstance(loaded, faiss.IndexIDMap2):
                         self._index = loaded
@@ -69,9 +82,15 @@ class FaissVectorStore:
                     logger.warning("%s", self.load_error)
                     self._index = None
 
+    def _load(self) -> None:
+        self._load_metadata()
+        self._index_loaded = False
+        self._ensure_loaded()
+
     def _persist(self) -> None:
         self.index_dir.mkdir(parents=True, exist_ok=True)
         if self._index is not None:
+            faiss = _load_faiss()
             tmp_index = self.index_dir / "memories.faiss.tmp"
             faiss.write_index(self._index, str(tmp_index))
             tmp_index.replace(self.index_path)
@@ -86,7 +105,9 @@ class FaissVectorStore:
         tmp_meta.replace(self.meta_path)
 
     def _ensure_index(self, dimension: int) -> None:
+        self._ensure_loaded()
         if self._index is None:
+            faiss = _load_faiss()
             self._dimension = dimension
             self._index = faiss.IndexIDMap2(faiss.IndexFlatIP(dimension))
         elif self._dimension != dimension:
@@ -103,6 +124,7 @@ class FaissVectorStore:
     def has_vector(self, vector_id: int) -> bool:
         """Return True if the vector ID is tracked in metadata and FAISS index is non-empty."""
         with self._lock:
+            self._ensure_loaded()
             return (
                 self._index is not None
                 and self._index.ntotal > 0
@@ -120,6 +142,7 @@ class FaissVectorStore:
     def total_vectors(self) -> int:
         """Return total vectors currently stored in the FAISS index."""
         with self._lock:
+            self._ensure_loaded()
             if self._index is None:
                 return 0
             return int(self._index.ntotal)
@@ -132,6 +155,7 @@ class FaissVectorStore:
     def count_for_trip(self, user_id: str, trip_id: str) -> int:
         """Count live indexed vectors belonging to a specific user and trip."""
         with self._lock:
+            self._ensure_loaded()
             if self._index is None or self._index.ntotal == 0:
                 return 0
             return sum(
@@ -175,6 +199,7 @@ class FaissVectorStore:
             existing = [int(vid) for vid in vector_ids if int(vid) in self._records]
             if not existing:
                 return 0
+            self._ensure_loaded()
             if self._index is not None and self._index.ntotal > 0:
                 self._index.remove_ids(np.asarray(existing, dtype=np.int64))
             for vid in existing:
@@ -209,8 +234,10 @@ class FaissVectorStore:
 
             first_vec = np.asarray(items[0][1], dtype=np.float32).reshape(-1)
             dim = int(first_vec.shape[0])
+            faiss = _load_faiss()
             self._dimension = dim
             self._index = faiss.IndexIDMap2(faiss.IndexFlatIP(dim))
+            self._index_loaded = True
 
             ids_arr = np.asarray([vid for vid, _, _ in items], dtype=np.int64)
             vecs_arr = np.vstack(
@@ -233,6 +260,7 @@ class FaissVectorStore:
     ) -> list[tuple[int, float, dict[str, Any]]]:
         """Search FAISS using normalized cosine similarity, strictly filtered to user & trip."""
         with self._lock:
+            self._ensure_loaded()
             if self._index is None or self._index.ntotal == 0:
                 return []
             candidate_ids = [
@@ -254,6 +282,7 @@ class FaissVectorStore:
             k = min(top_k, len(candidate_ids))
             results: list[tuple[int, float, dict[str, Any]]] = []
             try:
+                faiss = _load_faiss()
                 selector = faiss.IDSelectorBatch(np.asarray(candidate_ids, dtype=np.int64))
                 params = faiss.SearchParameters(sel=selector)
                 scores, ids = self._index.search(q, k, params=params)

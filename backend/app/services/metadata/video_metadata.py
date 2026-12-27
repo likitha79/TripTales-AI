@@ -3,8 +3,6 @@
 from pathlib import Path
 from typing import Any
 
-import cv2
-
 
 def _select_frame_indices(frame_count: int, max_frames: int) -> list[int]:
     """Select up to `max_frames` evenly distributed frame indices."""
@@ -30,6 +28,8 @@ def extract_video_metadata_and_frames(
 
     Raises ValueError if the file cannot be decoded as a valid video.
     """
+    import cv2
+
     capture = cv2.VideoCapture(str(video_path), cv2.CAP_FFMPEG)
     try:
         if not capture.isOpened():

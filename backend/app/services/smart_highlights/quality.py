@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 
 from app.services.media.storage import resolve_safe_path
@@ -109,6 +108,8 @@ def assess_photo_quality(
             is_readable=False,
             reasons=["Image file is missing on disk."],
         )
+
+    import cv2
 
     image = cv2.imread(str(resolved), cv2.IMREAD_COLOR)
     if image is None or image.size == 0:

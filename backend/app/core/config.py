@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     faiss_index_dir: str = str(BACKEND_DIR / "faiss_index")
     semantic_search_default_top_k: int = Field(default=5, ge=1, le=50)
     semantic_search_min_score: float = Field(default=0.05, ge=-1.0, le=1.0)
+    auto_index_on_upload: bool = True
 
     # Future integration placeholders (not actively used yet)
     langfuse_public_key: str | None = None

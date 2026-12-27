@@ -18,6 +18,8 @@ def _get_optional_embedding_service(
     trip_service: TripService,
     settings: Settings,
 ) -> Any | None:
+    if not settings.auto_index_on_upload:
+        return None
     if settings.app_env.strip().lower() == "test" or os.environ.get("PYTEST_CURRENT_TEST"):
         return None
     from app.services.embeddings.dependencies import get_text_embedder

@@ -10,7 +10,6 @@ import numpy as np
 from bson import ObjectId
 from fastapi import HTTPException, status
 from pymongo.database import Database
-from sklearn.cluster import DBSCAN
 
 from app.core.config import Settings
 from app.models.memory import MemoryType
@@ -226,6 +225,8 @@ class PeopleService:
             remaining_for_dbscan.append((face, vec))
 
         if remaining_for_dbscan:
+            from sklearn.cluster import DBSCAN
+
             matrix = np.stack([vec for _, vec in remaining_for_dbscan], axis=0)
             labels = DBSCAN(eps=eps, min_samples=1, metric="cosine").fit_predict(matrix)
             clusters: dict[int, list[FaceRecordDocument]] = defaultdict(list)
