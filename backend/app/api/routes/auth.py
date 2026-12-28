@@ -13,6 +13,7 @@ from app.core.config import Settings, get_settings
 from app.schemas.auth import TokenResponse, UserLoginRequest, UserRegisterRequest, UserResponse
 from app.services.auth.auth_service import AuthService
 from app.services.auth.dependencies import get_auth_service, get_current_user
+from app.utils.metrics import record_login_attempt
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -86,8 +87,14 @@ def login(
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
     """Authenticate user credentials, issue a short-lived access token, and set refresh cookie."""
-    token_response, raw_refresh, refresh_max_age = login_user(payload, auth_service)
+    try:
+        token_response, raw_refresh, refresh_max_age = login_user(payload, auth_service)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            record_login_attempt("failure")
+        raise
     _set_refresh_cookie(response, raw_refresh, refresh_max_age, settings)
+    record_login_attempt("success")
     return token_response
 
 

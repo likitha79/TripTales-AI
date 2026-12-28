@@ -117,6 +117,23 @@ GROQ_TOKENS_TOTAL = Counter(
     labelnames=("operation", "model", "token_type"),
 )
 
+# --- Authentication Metrics ---
+LOGIN_ATTEMPTS_TOTAL = Counter(
+    "triptales_login_attempts_total",
+    "Total login attempts by outcome.",
+    labelnames=("status",),
+)
+
+SUCCESSFUL_LOGINS_TOTAL = Counter(
+    "triptales_successful_logins_total",
+    "Total successful logins.",
+)
+
+FAILED_LOGINS_TOTAL = Counter(
+    "triptales_failed_logins_total",
+    "Total failed login attempts.",
+)
+
 
 def _resolve_endpoint_label(request: Request) -> str:
     """Return the matched FastAPI route template to keep label cardinality bounded."""
@@ -266,3 +283,16 @@ def record_groq_call(
                     ).inc(count)
     except Exception:
         logger.debug("Failed to record Groq API metrics.")
+
+
+def record_login_attempt(status: str) -> None:
+    """Safely record a login attempt outcome ('success' or 'failure')."""
+    try:
+        normalized = "success" if status == "success" else "failure"
+        LOGIN_ATTEMPTS_TOTAL.labels(status=normalized).inc()
+        if normalized == "success":
+            SUCCESSFUL_LOGINS_TOTAL.inc()
+        else:
+            FAILED_LOGINS_TOTAL.inc()
+    except Exception:
+        logger.debug("Failed to record login attempt metrics.")

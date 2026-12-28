@@ -748,3 +748,68 @@ def test_production_sets_secure_cookie_flag(
         app.dependency_overrides.clear()
         mongodb_manager.close()
         get_settings.cache_clear()
+
+
+def test_login_metrics_increment_without_exposing_pii(
+    auth_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Successful and failed logins increment Prometheus counters without PII labels."""
+    from prometheus_client import REGISTRY
+
+    from app.utils.metrics import LOGIN_ATTEMPTS_TOTAL
+
+    def _sample(name: str, labels: dict[str, str] | None = None) -> float:
+        val = REGISTRY.get_sample_value(name, labels or {})
+        return float(val) if val is not None else 0.0
+
+    email = "aria.traveler@example.com"
+    secret_pw = "StrongPass!23"
+
+    before_attempts_ok = _sample("triptales_login_attempts_total", {"status": "success"})
+    before_attempts_fail = _sample("triptales_login_attempts_total", {"status": "failure"})
+    before_success = _sample("triptales_successful_logins_total")
+    before_failed = _sample("triptales_failed_logins_total")
+
+    _register_sample_user(auth_client)
+
+    # Failed login (wrong password)
+    bad = auth_client.post(
+        "/api/auth/login",
+        json={"email": email, "password": "WrongPassword!"},
+    )
+    assert bad.status_code == 401
+
+    assert _sample("triptales_login_attempts_total", {"status": "failure"}) == before_attempts_fail + 1.0
+    assert _sample("triptales_failed_logins_total") == before_failed + 1.0
+    assert _sample("triptales_successful_logins_total") == before_success
+
+    # Successful login
+    ok = auth_client.post(
+        "/api/auth/login",
+        json={"email": email, "password": secret_pw},
+    )
+    assert ok.status_code == 200
+    assert "access_token" in ok.json()
+
+    assert _sample("triptales_login_attempts_total", {"status": "success"}) == before_attempts_ok + 1.0
+    assert _sample("triptales_successful_logins_total") == before_success + 1.0
+
+    # Verify /metrics output contains no email or password
+    metrics_text = auth_client.get("/metrics").text
+    assert "triptales_login_attempts_total" in metrics_text
+    assert "triptales_successful_logins_total" in metrics_text
+    assert "triptales_failed_logins_total" in metrics_text
+    assert email not in metrics_text
+    assert secret_pw not in metrics_text
+
+    # Metric recording failure must never break login
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("prometheus failure")
+
+    monkeypatch.setattr(LOGIN_ATTEMPTS_TOTAL, "labels", _boom)
+    ok_resilient = auth_client.post(
+        "/api/auth/login",
+        json={"email": email, "password": secret_pw},
+    )
+    assert ok_resilient.status_code == 200

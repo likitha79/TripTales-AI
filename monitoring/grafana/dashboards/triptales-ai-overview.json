@@ -297,6 +297,67 @@
       ],
       "title": "Groq API Token Consumption (Input / Output / Total)",
       "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 56 },
+      "id": 15,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "targets": [
+        {
+          "expr": "sum(triptales_successful_logins_total)",
+          "legendFormat": "Successful Logins",
+          "refId": "A"
+        }
+      ],
+      "title": "Total Successful Logins",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 56 },
+      "id": 16,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "targets": [
+        {
+          "expr": "sum(triptales_failed_logins_total)",
+          "legendFormat": "Failed Logins",
+          "refId": "A"
+        }
+      ],
+      "title": "Total Failed Login Attempts",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "triptales-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 56 },
+      "id": 17,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "expr": "sum(rate(triptales_login_attempts_total{status=\"success\"}[5m])) * 60",
+          "legendFormat": "Successful logins / min",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(triptales_login_attempts_total{status=\"failure\"}[5m])) * 60",
+          "legendFormat": "Failed logins / min",
+          "refId": "B"
+        }
+      ],
+      "title": "Login Activity Over Time",
+      "type": "timeseries"
     }
   ],
   "refresh": "15s",
